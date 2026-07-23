@@ -59,6 +59,8 @@ export class RingStore {
   /** Fused orientation (w, x, y, z) and smoothed motion intensity for the 3D view. */
   orientationQuat = $state<Quaternion>([1, 0, 0, 0]);
   motionIntensity = $state(0);
+  /** True while averaging the stationary gyro to estimate its zero-rate bias. */
+  imuCalibrating = $state(false);
 
   events = $state<UiEvent[]>([]);
 
@@ -166,8 +168,16 @@ export class RingStore {
       await stopSensorReport(client);
       this.imuRunning = false;
       this.tracker = null;
+      this.imuCalibrating = false;
       this.clearImu();
     });
+  }
+
+  /** Measure and remove the gyro zero-rate bias; keep the ring still. */
+  calibrateImu(): void {
+    if (!this.tracker) return;
+    this.tracker.calibrate();
+    this.imuCalibrating = true;
   }
 
   async download(fileIndex: number): Promise<void> {
@@ -237,6 +247,7 @@ export class RingStore {
       if (this.tracker) {
         this.orientationQuat = [...this.tracker.quaternion];
         this.motionIntensity = this.tracker.motion;
+        this.imuCalibrating = this.tracker.isCalibrating;
       }
     });
 
@@ -313,6 +324,7 @@ export class RingStore {
     this.device = null;
     this.imuRunning = false;
     this.tracker = null;
+    this.imuCalibrating = false;
     this.recordingCount = null;
     this.downloadProgress = null;
     this.clearImu();

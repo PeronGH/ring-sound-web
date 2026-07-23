@@ -52,6 +52,32 @@ describe("OrientationTracker", () => {
     expect(angle).toBeCloseTo(rateRadPerSec * steps * dt, 1);
   });
 
+  test("calibrate() measures and removes a constant gyro bias", () => {
+    const biasRaw = 500;
+    const window = 10;
+    const tracker = new OrientationTracker(INFO, window / INFO.sampleRateHz);
+
+    // Without calibration, a constant gyro reading integrates into rotation.
+    const uncalibrated = new OrientationTracker(INFO);
+    for (let i = 0; i < 40; i++)
+      uncalibrated.pushSample(sample(i, { gyroX: biasRaw }));
+    const [uw, ux, uy, uz] = uncalibrated.quaternion;
+    expect(2 * Math.atan2(Math.hypot(ux, uy, uz), uw)).toBeGreaterThan(0.2);
+
+    // Calibrate while "still" (constant bias), then keep still: bias is removed
+    // so the orientation no longer drifts.
+    tracker.calibrate();
+    expect(tracker.isCalibrating).toBe(true);
+    for (let i = 0; i < window; i++)
+      tracker.pushSample(sample(i, { gyroX: biasRaw }));
+    expect(tracker.isCalibrating).toBe(false);
+
+    for (let i = window; i < 60; i++)
+      tracker.pushSample(sample(i, { gyroX: biasRaw }));
+    const [w, x, y, z] = tracker.quaternion;
+    expect(2 * Math.atan2(Math.hypot(x, y, z), w)).toBeLessThan(0.02);
+  });
+
   test("raises the motion pulse on a shake", () => {
     const tracker = new OrientationTracker(INFO);
     for (let i = 0; i < 50; i++)

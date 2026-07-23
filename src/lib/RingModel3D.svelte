@@ -99,12 +99,23 @@
 </script>
 
 <section class="rounded-lg border border-gray-200 p-4">
-  <div class="mb-3 flex items-center justify-between">
+  <div class="mb-3 flex items-center justify-between gap-2">
     <h2 class="font-semibold">3D Orientation</h2>
     {#if store.imuRunning}
-      <span class="flex items-center gap-1.5 text-sm text-gray-500">
-        <span class="h-2 w-2 rounded-full bg-emerald-500"></span> live
-      </span>
+      <div class="flex items-center gap-3 text-sm">
+        <span class="flex items-center gap-1.5 text-gray-500">
+          <span class="h-2 w-2 rounded-full bg-emerald-500"></span> live
+        </span>
+        <button
+          class="rounded border border-gray-300 px-3 py-1 hover:bg-gray-50 disabled:opacity-40"
+          disabled={store.imuCalibrating}
+          onclick={() => {
+            store.calibrateImu();
+          }}
+        >
+          {store.imuCalibrating ? "Calibrating…" : "Calibrate"}
+        </button>
+      </div>
     {/if}
   </div>
 
@@ -117,11 +128,18 @@
         Single-click the ring to enter gesture mode, then press Start IMU to see
         it move.
       </div>
+    {:else if store.imuCalibrating}
+      <div
+        class="absolute inset-x-0 top-2 mx-auto w-fit rounded bg-gray-900/80 px-3 py-1 text-xs text-white"
+      >
+        Calibrating — hold the ring still
+      </div>
     {/if}
   </div>
 
   <p class="mt-2 text-xs text-gray-400">
-    Shows orientation (pitch/roll/yaw) from the IMU, not absolute position. Yaw
-    may drift slowly — the ring has no magnetometer.
+    Shows orientation (pitch/roll/yaw) from the IMU, not absolute position. The
+    gyroscope has a zero-rate bias — press Calibrate while holding the ring
+    still to remove the drift. Yaw still drifts slowly (no magnetometer).
   </p>
 </section>
