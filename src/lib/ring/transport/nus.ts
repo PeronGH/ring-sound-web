@@ -23,6 +23,7 @@ export class NusTransport {
   private txChar: BluetoothRemoteGATTCharacteristic | null = null;
   private rxCallback: RxCallback | null = null;
   private disconnectCallback: DisconnectCallback | null = null;
+  private writeChain: Promise<void> = Promise.resolve();
 
   private readonly onNotify = (event: Event) => {
     const value = (event.target as BluetoothRemoteGATTCharacteristic).value;
@@ -115,6 +116,14 @@ export class NusTransport {
   }
 
   async write(data: Uint8Array): Promise<void> {
+    // Serialise writes: concurrent callers (e.g. a request and the time-sync or
+    // auto-IMU replies) must not interleave 20-byte chunks on the characteristic.
+    const run = this.writeChain.then(() => this.writeChunks(data));
+    this.writeChain = run.catch(() => undefined);
+    return run;
+  }
+
+  private async writeChunks(data: Uint8Array): Promise<void> {
     const rxChar = this.rxChar;
     if (!rxChar || !this.isConnected) {
       throw new TransportError("BLE client is not connected");

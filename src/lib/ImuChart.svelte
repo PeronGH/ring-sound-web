@@ -96,26 +96,29 @@
 <section class="rounded-lg border border-gray-200 p-4">
   <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
     <h2 class="font-semibold">Live IMU</h2>
-    <div class="flex items-center gap-3 text-sm">
-      {#if store.imuRunning}
-        <span class="text-gray-500">{store.sampleRateHz} Hz</span>
-        <button
-          class="rounded bg-gray-800 px-3 py-1 text-white hover:bg-gray-700"
-          onclick={() => void store.stopImu()}>Stop</button
-        >
-      {:else}
-        <button
-          class="rounded bg-emerald-600 px-3 py-1 text-white hover:bg-emerald-500 disabled:opacity-40"
-          disabled={store.status !== "connected"}
-          onclick={() => void store.startImu()}>Start IMU</button
-        >
+    <div class="flex items-center gap-1.5 text-sm text-gray-500">
+      {#if store.imuMode === "gesture"}
+        <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
+        Gesture mode · {store.sampleRateHz} Hz
+      {:else if store.imuMode === "recording"}
+        <span class="h-2 w-2 rounded-full bg-amber-500"></span>
+        Recording mode
+      {:else if store.status === "connected"}
+        <span class="text-gray-400">Detecting mode…</span>
       {/if}
     </div>
   </div>
 
   {#if !store.imuRunning}
     <p class="mb-3 text-sm text-gray-500">
-      Single-click the ring to enter gesture mode, then press Start IMU.
+      {#if store.imuMode === "recording"}
+        The ring is in recording mode. Single-click it to switch to gesture mode
+        — live IMU starts automatically.
+      {:else if store.status === "connected"}
+        Waiting for IMU data…
+      {:else}
+        Connect the ring to stream live IMU.
+      {/if}
     </p>
   {/if}
 

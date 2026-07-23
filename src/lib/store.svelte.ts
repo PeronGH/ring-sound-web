@@ -12,7 +12,6 @@ import {
   receiveAutoAudioFile,
   sensorGestureName,
   startSensorReport,
-  stopSensorReport,
   unsupportedReason,
   type SystemInfo,
 } from "./ring";
@@ -20,6 +19,9 @@ import { parseSensorDataBatch } from "./ring/protocol/parsers";
 
 export type ConnectionStatus =
   "unsupported" | "disconnected" | "connecting" | "connected";
+
+/** Inferred from the device's response to enabling IMU reports. */
+export type ImuMode = "unknown" | "recording" | "gesture";
 
 export interface UiEvent {
   id: number;
@@ -40,6 +42,12 @@ export interface SavedRecording {
 /** Number of IMU samples retained per axis for the rolling charts. */
 const IMU_WINDOW = 500;
 const MAX_EVENTS = 100;
+/** Keep IMU reports on automatically: how often to (re)attempt enabling them. */
+const IMU_POLL_MS = 2000;
+/** Timeout for a single enable attempt (recording mode replies busy quickly). */
+const IMU_START_TIMEOUT_MS = 4000;
+/** No 0x0605 frame for this long ⇒ the stream stopped (left gesture mode). */
+const IMU_STALE_MS = 1500;
 
 type Axis = "ax" | "ay" | "az" | "gx" | "gy" | "gz";
 
@@ -51,6 +59,7 @@ export class RingStore {
   device = $state<SystemInfo | null>(null);
 
   imuRunning = $state(false);
+  imuMode = $state<ImuMode>("unknown");
   sampleRateHz = $state(0);
   /** Bumped on every IMU batch so charts can pull from the ring buffers. */
   imuRev = $state(0);
@@ -75,6 +84,9 @@ export class RingStore {
 
   private client: RingSoundClient | null = null;
   private eventSeq = 0;
+  private imuPollTimer: ReturnType<typeof setInterval> | null = null;
+  private imuStarting = false;
+  private lastImuSampleAt = 0;
 
   constructor() {
     if (!isWebBluetoothSupported()) {
@@ -108,6 +120,7 @@ export class RingStore {
     enableTimeSync(client);
     this.registerLiveHandlers(client);
     this.status = "connected";
+    this.startImuAuto();
 
     await this.refreshInfo();
     await this.refreshRecordingCount();
@@ -130,35 +143,57 @@ export class RingStore {
     });
   }
 
-  async startImu(): Promise<void> {
-    await this.run(async (client) => {
-      try {
-        const info = await startSensorReport(client);
-        this.sampleRateHz = info.sampleRateHz;
-        this.imuRunning = true;
-        this.clearImu();
-      } catch (err) {
-        if (
-          err instanceof DeviceError &&
-          err.errorCode === ErrorCode.DEVICE_BUSY
-        ) {
-          throw new Error(
-            "Ring is in recording mode. Single-click it to enter gesture mode, then Start.",
-            {
-              cause: err,
-            },
-          );
-        }
-        throw err;
-      }
-    });
+  private startImuAuto(): void {
+    this.stopImuAuto();
+    void this.pollImu();
+    this.imuPollTimer = setInterval(() => {
+      void this.pollImu();
+    }, IMU_POLL_MS);
   }
 
-  async stopImu(): Promise<void> {
-    await this.run(async (client) => {
-      await stopSensorReport(client);
+  private stopImuAuto(): void {
+    if (this.imuPollTimer !== null) {
+      clearInterval(this.imuPollTimer);
+      this.imuPollTimer = null;
+    }
+  }
+
+  /**
+   * Keep IMU streaming on whenever the ring allows it. A successful 0x0601
+   * means the ring is in gesture mode; DEVICE_BUSY means recording mode. When a
+   * running stream goes quiet (the user single-clicked back to recording) the
+   * staleness check drops it so the next tick re-detects the mode.
+   */
+  private async pollImu(): Promise<void> {
+    const client = this.client;
+    if (!client || this.imuStarting || this.busy) return;
+
+    if (this.imuRunning) {
+      if (Date.now() - this.lastImuSampleAt <= IMU_STALE_MS) return;
       this.imuRunning = false;
-    });
+      this.imuMode = "unknown";
+    }
+
+    this.imuStarting = true;
+    try {
+      const info = await startSensorReport(client, IMU_START_TIMEOUT_MS);
+      this.sampleRateHz = info.sampleRateHz;
+      this.imuMode = "gesture";
+      this.imuRunning = true;
+      this.lastImuSampleAt = Date.now();
+      this.clearImu();
+    } catch (err) {
+      if (
+        err instanceof DeviceError &&
+        err.errorCode === ErrorCode.DEVICE_BUSY
+      ) {
+        this.imuMode = "recording";
+        this.imuRunning = false;
+      }
+      // Timeouts / transient transport errors: leave the mode as-is and retry.
+    } finally {
+      this.imuStarting = false;
+    }
   }
 
   async download(fileIndex: number): Promise<void> {
@@ -224,6 +259,9 @@ export class RingStore {
         push(this.imu.gz, s.gyroZ);
       }
       this.imuRev++;
+      this.lastImuSampleAt = Date.now();
+      this.imuRunning = true;
+      this.imuMode = "gesture";
     });
 
     this.registerEvent(client, Command.EVENT_GESTURE, "Gesture", (body) => {
@@ -291,11 +329,14 @@ export class RingStore {
 
   private handleDisconnect(): void {
     if (this.status === "unsupported") return;
+    this.stopImuAuto();
+    this.imuStarting = false;
     this.client = null;
     this.status = "disconnected";
     this.deviceName = null;
     this.device = null;
     this.imuRunning = false;
+    this.imuMode = "unknown";
     this.recordingCount = null;
     this.downloadProgress = null;
     this.clearImu();
