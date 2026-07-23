@@ -3,6 +3,7 @@
   import EventFeed from "./lib/EventFeed.svelte";
   import ImuChart from "./lib/ImuChart.svelte";
   import RecordingsPanel from "./lib/RecordingsPanel.svelte";
+  import RingModel3D from "./lib/RingModel3D.svelte";
   import TopBar from "./lib/TopBar.svelte";
 </script>
 
@@ -12,6 +13,9 @@
   <div class="grid gap-4 lg:grid-cols-2">
     <DeviceInfoPanel />
     <EventFeed />
+    <div class="lg:col-span-2">
+      <RingModel3D />
+    </div>
     <div class="lg:col-span-2">
       <ImuChart />
     </div>

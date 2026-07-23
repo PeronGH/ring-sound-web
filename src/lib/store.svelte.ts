@@ -17,6 +17,7 @@ import {
   type SystemInfo,
 } from "./ring";
 import { parseSensorDataBatch } from "./ring/protocol/parsers";
+import { OrientationTracker, type Quaternion } from "./ring/orientation";
 
 export type ConnectionStatus =
   "unsupported" | "disconnected" | "connecting" | "connected";
@@ -55,6 +56,10 @@ export class RingStore {
   /** Bumped on every IMU batch so charts can pull from the ring buffers. */
   imuRev = $state(0);
 
+  /** Fused orientation (w, x, y, z) and smoothed motion intensity for the 3D view. */
+  orientationQuat = $state<Quaternion>([1, 0, 0, 0]);
+  motionIntensity = $state(0);
+
   events = $state<UiEvent[]>([]);
 
   recordingCount = $state<number | null>(null);
@@ -75,6 +80,7 @@ export class RingStore {
 
   private client: RingSoundClient | null = null;
   private eventSeq = 0;
+  private tracker: OrientationTracker | null = null;
 
   constructor() {
     if (!isWebBluetoothSupported()) {
@@ -135,6 +141,7 @@ export class RingStore {
       try {
         const info = await startSensorReport(client);
         this.sampleRateHz = info.sampleRateHz;
+        this.tracker = new OrientationTracker(info);
         this.imuRunning = true;
         this.clearImu();
       } catch (err) {
@@ -158,6 +165,8 @@ export class RingStore {
     await this.run(async (client) => {
       await stopSensorReport(client);
       this.imuRunning = false;
+      this.tracker = null;
+      this.clearImu();
     });
   }
 
@@ -222,8 +231,13 @@ export class RingStore {
         push(this.imu.gx, s.gyroX);
         push(this.imu.gy, s.gyroY);
         push(this.imu.gz, s.gyroZ);
+        this.tracker?.pushSample(s);
       }
       this.imuRev++;
+      if (this.tracker) {
+        this.orientationQuat = [...this.tracker.quaternion];
+        this.motionIntensity = this.tracker.motion;
+      }
     });
 
     this.registerEvent(client, Command.EVENT_GESTURE, "Gesture", (body) => {
@@ -287,6 +301,8 @@ export class RingStore {
       this.imu[key].length = 0;
     }
     this.imuRev++;
+    this.orientationQuat = [1, 0, 0, 0];
+    this.motionIntensity = 0;
   }
 
   private handleDisconnect(): void {
@@ -296,6 +312,7 @@ export class RingStore {
     this.deviceName = null;
     this.device = null;
     this.imuRunning = false;
+    this.tracker = null;
     this.recordingCount = null;
     this.downloadProgress = null;
     this.clearImu();

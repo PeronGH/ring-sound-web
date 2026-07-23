@@ -7,7 +7,8 @@ SPA bundled by [Bun](https://bun.com) and styled with
 Python `ring_sound.py` SDK (protocol v4, Nordic UART Service) to TypeScript.
 
 Discover and connect to the ring, then view device info and battery, stream live
-IMU (accelerometer/gyroscope) charts, watch gesture/tap/key events, and download
+IMU (accelerometer/gyroscope) charts, see a 3D ring model rotate in real time to
+match the device's orientation, watch gesture/tap/key events, and download
 recordings as raw `.bin`.
 
 > **Requirements:** Web Bluetooth is Chromium-only (Chrome/Edge on desktop or
@@ -37,9 +38,14 @@ Then open the dev server in Chrome/Edge and click **Connect**.
   - `transport/nus.ts` — Web Bluetooth Nordic UART Service transport.
   - `client.ts` — request/response matching and event dispatch.
   - `api.ts` / `audio.ts` — high-level calls (system info, IMU, events, downloads).
+  - `orientation.ts` — `OrientationTracker`: Madgwick sensor fusion (`ahrs`) →
+    orientation quaternion + motion intensity (orientation only; IMU can't give
+    absolute position).
 - `src/lib/store.svelte.ts` — runes store bridging the client to the UI.
 - `src/lib/*.svelte` — dashboard panels; `src/App.svelte` composes them.
+  `RingModel3D.svelte` renders the live 3D ring with three.js.
 - `index.html` / `src/main.ts` / `src/app.css` — entry, mount, Tailwind.
 
-Charts use [uPlot](https://github.com/leeoniya/uPlot); icons via
-[`@lucide/svelte`](https://lucide.dev).
+Charts use [uPlot](https://github.com/leeoniya/uPlot), the 3D view uses
+[three.js](https://threejs.org) with [`ahrs`](https://github.com/psiphi75/ahrs)
+for fusion; icons via [`@lucide/svelte`](https://lucide.dev).
