@@ -43,3 +43,7 @@ Then open the dev server in Chrome/Edge and click **Connect**.
 
 Charts use [uPlot](https://github.com/leeoniya/uPlot); icons via
 [`@lucide/svelte`](https://lucide.dev).
+
+## License
+
+[Apache-2.0](LICENSE) © 2026 PeronGH
