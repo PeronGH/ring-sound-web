@@ -34,6 +34,20 @@ export default ts.config(
     extends: [ts.configs.disableTypeChecked],
   },
   {
+    files: ["**/*.ts", "**/*.svelte", "**/*.svelte.ts"],
+    rules: {
+      // Numbers in template literals are safe and pervasive here (hex command
+      // ids, byte offsets, sizes); requiring String() everywhere adds only noise.
+      "@typescript-eslint/restrict-template-expressions": [
+        "error",
+        { allowNumber: true },
+      ],
+      // SvelteKit-only rule: this is a Bun-bundled SPA with no router to resolve
+      // against, and download anchors use blob: URLs, not navigation.
+      "svelte/no-navigation-without-resolve": "off",
+    },
+  },
+  {
     ignores: ["dist/"],
   },
 );

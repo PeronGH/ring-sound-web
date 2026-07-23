@@ -6,12 +6,14 @@
     "dev": "bun index.html",
     "build": "bun run build.ts",
     "typecheck": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "bun test",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write ."
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/bun": "latest",
+    "@types/web-bluetooth": "^0.0.21",
     "bun-plugin-svelte": "^0.0.6",
     "bun-plugin-tailwind": "^0.1.2",
     "eslint": "^10.6.0",
@@ -31,6 +33,7 @@
   },
   "dependencies": {
     "@icons-pack/svelte-simple-icons": "^7.2.0",
-    "@lucide/svelte": "^1.21.0"
+    "@lucide/svelte": "^1.21.0",
+    "uplot": "^1.6.32"
   }
 }

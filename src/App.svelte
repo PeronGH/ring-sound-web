@@ -1,38 +1,22 @@
 <script lang="ts">
-  import { SiBun, SiSvelte, SiGithub } from "@icons-pack/svelte-simple-icons";
-  import Counter from "./lib/Counter.svelte";
+  import DeviceInfoPanel from "./lib/DeviceInfoPanel.svelte";
+  import EventFeed from "./lib/EventFeed.svelte";
+  import ImuChart from "./lib/ImuChart.svelte";
+  import RecordingsPanel from "./lib/RecordingsPanel.svelte";
+  import TopBar from "./lib/TopBar.svelte";
 </script>
 
-<main class="mx-auto mt-16 max-w-2xl px-4 text-center">
-  <h1 class="text-4xl font-bold tracking-tight">Bun + Svelte 5</h1>
-  <p class="mt-2 text-gray-600">
-    A pure frontend SPA, bundled by Bun, styled with Tailwind.
-  </p>
-  <div class="mt-6">
-    <Counter />
-  </div>
+<main class="mx-auto max-w-5xl space-y-4 px-4 py-8">
+  <TopBar />
 
-  <footer class="mt-10 flex items-center justify-center gap-5 text-gray-400">
-    <a
-      href="https://bun.com"
-      aria-label="Bun"
-      class="transition-colors hover:text-black"
-    >
-      <SiBun size={22} />
-    </a>
-    <a
-      href="https://svelte.dev"
-      aria-label="Svelte"
-      class="transition-colors hover:text-[#ff3e00]"
-    >
-      <SiSvelte size={22} />
-    </a>
-    <a
-      href="https://github.com/PeronGH/bun-svelte-spa"
-      aria-label="GitHub"
-      class="transition-colors hover:text-black"
-    >
-      <SiGithub size={22} />
-    </a>
-  </footer>
+  <div class="grid gap-4 lg:grid-cols-2">
+    <DeviceInfoPanel />
+    <EventFeed />
+    <div class="lg:col-span-2">
+      <ImuChart />
+    </div>
+    <div class="lg:col-span-2">
+      <RecordingsPanel />
+    </div>
+  </div>
 </main>
