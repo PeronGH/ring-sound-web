@@ -7,23 +7,25 @@ import { isGestureName, type GestureName } from "./types";
  * Derived from labeled captures (allow / slide / idle). Two motion primitives
  * separate the gesture set cleanly:
  *
- *   allow — rotation about the finger's long axis (gyro X). The X channel both
- *           dominates the total angular swing and carries a large absolute
- *           swing; idle/slide never exceed an X fraction of ~0.43.
- *   slide — transverse rotation (gyro Y/Z) with high angular rate. Idle noise
- *           stays well below the peak-rate and swing floors.
+ *   allow — rotation of the hand about the finger's long axis (gyro X). The X
+ *           channel dominates the total angular swing; idle/slide never exceed
+ *           an X fraction of ~0.43.
+ *   slide — transverse flick of the hand (gyro Y/Z).
  *
- * The thresholds sit at the midpoint of the observed intra/inter-class gaps,
- * so the decision boundaries carry a wide margin rather than hugging the data.
+ * A deliberate gesture is separated from idle noise by its peak angular rate
+ * (idle peaks ≤457°/s; gestures clear ~660°/s), with total swing kept as an
+ * alternative gate for slow but large motions. A single quick rep and several
+ * continuous reps classify the same way — repetition only lengthens the
+ * segment, it does not change which primitive dominates.
  */
 
+/** Peak gyro magnitude (deg/s) that marks a segment as a deliberate gesture. Idle ≤457. */
+const GESTURE_PEAK_GYRO_DPS = 550;
 /** Minimum share of total angular swing on gyro X for `allow`. Idle/slide ≤ 0.43. */
 const ALLOW_X_FRACTION = 0.5;
-/** Minimum integrated |gyro X| (deg) for `allow`. Non-allow captures ≤ 232. */
+/** Alternative `allow` gate for slow, large rotations. Non-allow captures ≤ 232. */
 const ALLOW_X_SWING = 270;
-/** Peak gyro magnitude (deg/s) that qualifies a transverse burst as `slide`. Idle ≤ 457. */
-const SLIDE_PEAK_GYRO_DPS = 650;
-/** Integrated |gyro Y|+|gyro Z| (deg) that qualifies a `slide`. Idle ≤ 332. */
+/** Alternative `slide` gate for slow, large transverse motion. Idle ≤ 332. */
 const SLIDE_YZ_SWING = 500;
 
 export interface GestureDecision {
@@ -43,17 +45,20 @@ export function classifyGesture(f: GestureFeatures): GestureDecision {
   const xFraction = x / total;
   const yzSwing = y + z;
 
-  if (xFraction >= ALLOW_X_FRACTION && x >= ALLOW_X_SWING) {
+  if (
+    xFraction >= ALLOW_X_FRACTION &&
+    energetic(f.peakGyroDps, x >= ALLOW_X_SWING)
+  ) {
     return decide(
       "allow",
-      `X-dominant rotation (Xfrac ${pct(xFraction)})`,
+      `X-dominant rotation (Xfrac ${pct(xFraction)}, peak ${Math.round(f.peakGyroDps)}°/s)`,
       xFraction,
       yzSwing,
     );
   }
   if (
     xFraction < ALLOW_X_FRACTION &&
-    (f.peakGyroDps >= SLIDE_PEAK_GYRO_DPS || yzSwing >= SLIDE_YZ_SWING)
+    energetic(f.peakGyroDps, yzSwing >= SLIDE_YZ_SWING)
   ) {
     return decide(
       "slide",
@@ -86,4 +91,9 @@ function decide(
 
 function pct(v: number): string {
   return `${Math.round(v * 100)}%`;
+}
+
+/** A deliberate gesture clears the peak-rate gate, or shows large enough swing. */
+function energetic(peakGyroDps: number, largeSwing: boolean): boolean {
+  return peakGyroDps >= GESTURE_PEAK_GYRO_DPS || largeSwing;
 }

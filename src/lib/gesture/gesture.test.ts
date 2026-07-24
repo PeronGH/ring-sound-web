@@ -87,18 +87,19 @@ describe("classifyGesture", () => {
   }
 
   test("X-dominant rotation is allow", () => {
-    // Weakest real `allow`: swing (312,88,97), peak ~981.
+    // Slow multi-rep allow: swing (312,88,97), peak ~981.
     expect(classifyGesture(feat({ x: 312, y: 88, z: 97 }, 981)).gesture).toBe(
       "allow",
     );
-    expect(
-      classifyGesture(feat({ x: 777, y: 220, z: 195 }, 1543)).gesture,
-    ).toBe("allow");
+    // Single quick allow: small X swing but high rate must still fire.
+    expect(classifyGesture(feat({ x: 219, y: 40, z: 37 }, 1168)).gesture).toBe(
+      "allow",
+    );
   });
 
   test("transverse rotation is slide", () => {
-    // Short but fast `slide`: swing (33,113,112), peak 890.
-    expect(classifyGesture(feat({ x: 33, y: 113, z: 112 }, 890)).gesture).toBe(
+    // Short single slide: modest swing, high rate.
+    expect(classifyGesture(feat({ x: 37, y: 150, z: 148 }, 803)).gesture).toBe(
       "slide",
     );
     expect(
