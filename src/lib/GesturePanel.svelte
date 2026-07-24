@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Circle, Download, Trash2, X } from "@lucide/svelte";
   import type { Detection } from "./gesture/recognizer.svelte";
-  import { CONFIRM_COUNT, recognizer } from "./gesture/recognizer.svelte";
+  import { recognizer } from "./gesture/recognizer.svelte";
   import { rawRecorder } from "./gesture/raw-recorder.svelte";
   import { GESTURE_COMMANDS, IDLE_LABEL } from "./gesture/types";
   import { store } from "./store.svelte";
@@ -83,13 +83,7 @@
 
   <!-- Last recognized gesture -->
   <div class="mb-3 rounded bg-gray-50 p-3 text-center">
-    {#if recognizer.pending}
-      <div class="text-2xl font-bold text-gray-400">
-        {recognizer.pending.gesture} ({recognizer.pending
-          .count}/{CONFIRM_COUNT})
-      </div>
-      <div class="text-xs text-gray-500">repeat the gesture to trigger</div>
-    {:else if recognizer.lastGesture?.gesture}
+    {#if recognizer.lastGesture?.gesture}
       <div class="text-2xl font-bold">
         {recognizer.lastGesture.gesture} →
         {GESTURE_COMMANDS[recognizer.lastGesture.gesture]}
@@ -100,8 +94,8 @@
       </div>
     {:else}
       <div class="text-sm text-gray-400">
-        No gesture recognized yet. A command fires when its gesture is
-        recognized {CONFIRM_COUNT}× in a row.
+        No gesture recognized yet. A command fires as soon as its gesture is
+        recognized.
       </div>
     {/if}
   </div>
@@ -273,11 +267,9 @@
         <li
           class="flex items-baseline justify-between gap-3 border-b border-gray-100 py-1"
         >
-          <span class="font-medium {d.fired ? '' : 'text-gray-400'}">
+          <span class="font-medium {d.gesture ? '' : 'text-gray-400'}">
             {#if d.gesture}
-              {d.fired
-                ? `${d.gesture} → ${GESTURE_COMMANDS[d.gesture]}`
-                : `${d.gesture} (pending)`}
+              {d.gesture} → {GESTURE_COMMANDS[d.gesture]}
             {:else}
               no match
             {/if}

@@ -14,10 +14,9 @@ from the live IMU stream in real time — **slide** (switch) and **allow**
 library. Each motion segment is reduced to angular-swing features: **allow** is
 rotation about the finger's long axis (gyro X dominates the total swing),
 **slide** is transverse (gyro Y/Z) rotation at high angular rate, and everything
-else is rejected as idle. The thresholds live in `src/lib/gesture/classify.ts`,
-sit at the midpoint of the observed class gaps, and as a debounce against false
-triggers a command fires only when its gesture is recognized twice in a row
-within 3 s. The capture tool records labeled segments (persisted in
+else is rejected as idle. The thresholds live in `src/lib/gesture/classify.ts`
+and sit at the midpoint of the observed class gaps; a recognized gesture fires
+its command immediately. The capture tool records labeled segments (persisted in
 localStorage, exportable as JSON) to validate the classifier and tune the
 thresholds; a separate raw recorder logs the unmodified IMU stream.
 
@@ -50,8 +49,7 @@ Then open the dev server in Chrome/Edge and click **Connect**.
   - `api.ts` / `audio.ts` — high-level calls (system info, IMU, events, downloads).
 - `src/lib/gesture/` — browser-side gesture recognition: energy-based segment
   detector, feature extraction, and a fixed heuristic classifier (all
-  unit-tested), plus the live recognizer with capture/raw-recording tools and a
-  recognize-twice debounce.
+  unit-tested), plus the live recognizer with capture/raw-recording tools.
 - `src/lib/store.svelte.ts` — runes store bridging the client to the UI.
 - `src/lib/*.svelte` — dashboard panels; `src/App.svelte` composes them.
 - `index.html` / `src/main.ts` / `src/app.css` — entry, mount, Tailwind.

@@ -27,10 +27,6 @@ export interface Detection {
 const MAX_DETECTIONS = 30;
 /** A stream gap longer than this means the ring left gesture mode; restart. */
 const STREAM_RESET_MS = 2000;
-/** Debounce: a command fires only after this many recognitions in a row. */
-export const CONFIRM_COUNT = 2;
-/** Max gap between consecutive recognitions of the same gesture. */
-const CONFIRM_WINDOW_MS = 3000;
 const I16_FULL_SCALE = 32768;
 const STORAGE_KEY = "gesture-captures-v1";
 
@@ -48,10 +44,6 @@ export class GestureRecognizer {
   segmentActive = $state(false);
   detections = $state<Detection[]>([]);
   lastGesture = $state<Detection | null>(null);
-  /** A gesture seen once and awaiting its confirming repeat. */
-  pending = $state<{ gesture: GestureName; count: number; at: number } | null>(
-    null,
-  );
 
   /** Capture tool: while set, every finished segment is saved under this label. */
   captureLabel = $state<string | null>(null);
@@ -114,24 +106,8 @@ export class GestureRecognizer {
     const features = extractFeatures(samples);
     const decision = classifyGesture(features);
     const gesture = decision.gesture;
-
-    // Debounce: fire only when the same gesture is recognized CONFIRM_COUNT
-    // times in a row within the window. A stray single match never fires.
-    let fired = false;
+    const fired = gesture !== null;
     const now = Date.now();
-    if (gesture) {
-      const p = this.pending;
-      const count =
-        p !== null && p.gesture === gesture && now - p.at <= CONFIRM_WINDOW_MS
-          ? p.count + 1
-          : 1;
-      if (count >= CONFIRM_COUNT) {
-        fired = true;
-        this.pending = null;
-      } else {
-        this.pending = { gesture, count, at: now };
-      }
-    }
 
     const detection: Detection = {
       id: ++this.seq,
@@ -144,7 +120,7 @@ export class GestureRecognizer {
     };
 
     this.detections = [detection, ...this.detections].slice(0, MAX_DETECTIONS);
-    if (fired && gesture) {
+    if (gesture) {
       this.lastGesture = detection;
       store.addLocalEvent(
         "Web gesture",
