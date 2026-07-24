@@ -12,13 +12,16 @@ export interface GestureSample {
   az: number;
 }
 
-export type GestureName = "rotate_front" | "rotate_back" | "wave" | "punch";
+/** The demo's gesture set: each gesture maps to the command it triggers. */
+export const GESTURE_COMMANDS = {
+  slide: "switch",
+  allow: "confirm",
+} as const;
 
-export const GESTURE_LABELS: Record<GestureName, string> = {
-  rotate_front: "Rotate front",
-  rotate_back: "Rotate back",
-  wave: "Wave",
-  punch: "Punch",
-};
+export type GestureName = keyof typeof GESTURE_COMMANDS;
+
+export function isGestureName(v: string): v is GestureName {
+  return v in GESTURE_COMMANDS;
+}
 
 export type AxisName = "x" | "y" | "z";

@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { classifyGesture } from "./classify";
 import {
   dtwDistance,
   nearestTemplate,
@@ -48,39 +47,24 @@ const punchSpike =
     gz: 40 * Math.sin((2 * Math.PI * t) / durationS),
   });
 
-describe("extractFeatures + classifyGesture", () => {
-  test("single forward lobe classifies as rotate_front", () => {
+describe("extractFeatures", () => {
+  test("captures one-directional rotation", () => {
     const f = extractFeatures(synth(1, rotateLobe(300, 1)));
     expect(f.dominantAxis).toBe("x");
     expect(f.netAngle.x).toBeGreaterThan(150);
     expect(f.reversals).toBe(0);
-    expect(classifyGesture(f)).toBe("rotate_front");
   });
 
-  test("single backward lobe classifies as rotate_back", () => {
-    const f = extractFeatures(synth(1, rotateLobe(-300, 1)));
-    expect(classifyGesture(f)).toBe("rotate_back");
-  });
-
-  test("oscillation classifies as wave", () => {
+  test("captures oscillation as reversals with small net angle", () => {
     const f = extractFeatures(synth(1.2, waveOscillation(250, 3, 1.2)));
     expect(f.dominantAxis).toBe("y");
     expect(f.reversals).toBeGreaterThanOrEqual(3);
     expect(Math.abs(f.netAngle.y)).toBeLessThan(50);
-    expect(classifyGesture(f)).toBe("wave");
   });
 
-  test("accel spike without rotation classifies as punch", () => {
+  test("captures an accel spike", () => {
     const f = extractFeatures(synth(0.5, punchSpike(2.2, 0.5)));
     expect(f.peakAccelDev).toBeGreaterThan(1.2);
-    expect(classifyGesture(f)).toBe("punch");
-  });
-
-  test("low-level noise classifies as nothing", () => {
-    const f = extractFeatures(
-      synth(1, (t) => ({ gx: 20 * Math.sin(t * 30), ay: 0.05 })),
-    );
-    expect(classifyGesture(f)).toBeNull();
   });
 });
 
@@ -104,12 +88,12 @@ describe("DTW template matching", () => {
 
   test("nearestTemplate picks the matching label", () => {
     const templates = [
-      { label: "rotate", series: rotate },
-      { label: "wave", series: wave },
-      { label: "punch", series: punch },
+      { label: "slide", series: rotate },
+      { label: "allow", series: wave },
+      { label: "idle", series: punch },
     ];
     const query = toTemplateSeries(synth(0.9, waveOscillation(300, 3, 0.9)));
-    expect(nearestTemplate(query, templates)?.label).toBe("wave");
+    expect(nearestTemplate(query, templates)?.label).toBe("allow");
     expect(nearestTemplate(query, [])).toBeNull();
   });
 });
@@ -142,13 +126,13 @@ describe("SegmentDetector", () => {
       ...synth(1.5, () => ({}), 2),
     ];
     const seg = only(feedAll(detector, stream));
-    const durationMs = extractFeatures(seg).durationMs;
-    expect(durationMs).toBeGreaterThan(600);
-    expect(durationMs).toBeLessThan(2500);
-    expect(classifyGesture(extractFeatures(seg))).toBe("rotate_front");
+    const features = extractFeatures(seg);
+    expect(features.durationMs).toBeGreaterThan(600);
+    expect(features.durationMs).toBeLessThan(2500);
+    expect(features.netAngle.x).toBeGreaterThan(150);
   });
 
-  test("triggers on accel-only motion (punch)", () => {
+  test("triggers on accel-only motion", () => {
     const detector = new SegmentDetector();
     const stream = [
       ...synth(1, () => ({}), 0),
@@ -156,7 +140,7 @@ describe("SegmentDetector", () => {
       ...synth(1.5, () => ({}), 1.5),
     ];
     const seg = only(feedAll(detector, stream));
-    expect(classifyGesture(extractFeatures(seg))).toBe("punch");
+    expect(extractFeatures(seg).peakAccelDev).toBeGreaterThan(1.2);
   });
 
   test("discards bursts shorter than minDurationMs", () => {
@@ -174,5 +158,17 @@ describe("SegmentDetector", () => {
     const detector = new SegmentDetector();
     const stream = synth(5, (t) => ({ gx: 15 * Math.sin(t * 20), ay: 0.03 }));
     expect(feedAll(detector, stream).length).toBe(0);
+  });
+
+  test("splits repeated gestures separated by pauses into separate segments", () => {
+    const detector = new SegmentDetector();
+    const stream = [
+      ...synth(1, () => ({}), 0),
+      ...synth(0.8, rotateLobe(300, 0.8), 1),
+      ...synth(0.8, () => ({}), 1.8),
+      ...synth(0.8, rotateLobe(300, 0.8), 2.6),
+      ...synth(1.5, () => ({}), 3.4),
+    ];
+    expect(feedAll(detector, stream).length).toBe(2);
   });
 });

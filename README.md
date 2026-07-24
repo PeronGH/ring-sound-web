@@ -8,12 +8,12 @@ Python `ring_sound.py` SDK (protocol v4, Nordic UART Service) to TypeScript.
 
 Discover and connect to the ring, then view device info and battery, stream live
 IMU (accelerometer/gyroscope) charts, watch gesture/tap/key events, and download
-recordings as raw `.bin`. A browser-side recognizer detects custom gestures
-from the live IMU stream in real time: record a gesture 3–5 times in the
-capture tool and it immediately becomes a DTW matching template (persisted in
-localStorage, exportable as JSON) — no training step. Built-in rules for four
-default gestures (rotate front/back, wave, punch) act as a fallback until
-templates exist.
+recordings as raw `.bin`. A browser-side recognizer detects two custom gestures
+from the live IMU stream in real time — **slide** (switch) and **allow**
+(confirm): record each 3–5 times in the capture tool and the segments
+immediately become DTW matching templates (persisted in localStorage,
+exportable as JSON) — no training step. Repeats of the same gesture within
+1.5 s merge into a single event.
 
 > **Requirements:** Web Bluetooth is Chromium-only (Chrome/Edge on desktop or
 > Android — no Firefox, no Safari/iOS) and needs a secure context (HTTPS or
@@ -43,9 +43,8 @@ Then open the dev server in Chrome/Edge and click **Connect**.
   - `client.ts` — request/response matching and event dispatch.
   - `api.ts` / `audio.ts` — high-level calls (system info, IMU, events, downloads).
 - `src/lib/gesture/` — browser-side gesture recognition: energy-based segment
-  detector, DTW template matcher for custom gestures, feature extraction, rule
-  classifier fallback (all unit-tested), and the live recognizer with capture
-  tool.
+  detector, DTW template matcher, feature extraction (all unit-tested), and
+  the live recognizer with capture tool and repeat-merge.
 - `src/lib/store.svelte.ts` — runes store bridging the client to the UI.
 - `src/lib/*.svelte` — dashboard panels; `src/App.svelte` composes them.
 - `index.html` / `src/main.ts` / `src/app.css` — entry, mount, Tailwind.

@@ -1,8 +1,6 @@
 import type { SensorSample } from "../ring";
 import { store } from "../store.svelte";
-import { classifyGesture } from "./classify";
 import {
-  IDLE_LABEL,
   nearestTemplate,
   toTemplateSeries,
   type TemplateEntry,
@@ -10,12 +8,19 @@ import {
 } from "./dtw";
 import { extractFeatures, type GestureFeatures } from "./features";
 import { DEFAULT_SEGMENT_CONFIG, SegmentDetector } from "./segment";
-import { GESTURE_LABELS, type GestureSample } from "./types";
+import {
+  GESTURE_COMMANDS,
+  isGestureName,
+  type GestureName,
+  type GestureSample,
+} from "./types";
 
 export interface Detection {
   id: number;
-  /** Recognized gesture label, or null when the segment matched nothing. */
-  gesture: string | null;
+  /** Recognized gesture, or null when the segment matched nothing. */
+  gesture: GestureName | null;
+  /** True when this is a repeat of the same gesture within the merge window. */
+  suppressed: boolean;
   /** Closest template even when rejected — shown in the UI to tune the threshold. */
   nearest: TemplateMatch | null;
   features: GestureFeatures;
@@ -28,6 +33,8 @@ export interface Detection {
 const MAX_DETECTIONS = 30;
 /** A stream gap longer than this means the ring left gesture mode; restart. */
 const STREAM_RESET_MS = 2000;
+/** Repeats of the same gesture within this window merge into one occurrence. */
+const MERGE_WINDOW_MS = 1500;
 const I16_FULL_SCALE = 32768;
 const STORAGE_KEY = "gesture-captures-v1";
 
@@ -55,8 +62,6 @@ export class GestureRecognizer {
   gyroStartDps = $state(DEFAULT_SEGMENT_CONFIG.gyroStartDps);
   /** Reject a template match above this DTW distance. */
   rejectDistance = $state(2.5);
-  /** Rule-mode fallback: minimum |net rotation| for a rotate, degrees. */
-  minNetAngleDeg = $state(90);
 
   private detector = new SegmentDetector(() => ({
     ...DEFAULT_SEGMENT_CONFIG,
@@ -65,6 +70,8 @@ export class GestureRecognizer {
   private templateEntries: TemplateEntry[] = [];
   private seq = 0;
   private lastBatchWallMs = 0;
+  private lastFireGesture: GestureName | null = null;
+  private lastFireAt = 0;
 
   constructor() {
     this.captures = this.loadCaptures();
@@ -74,9 +81,9 @@ export class GestureRecognizer {
     });
   }
 
-  /** True once at least one non-idle template exists; rules are bypassed then. */
-  get templateMode(): boolean {
-    return this.captures.some((c) => c.label && c.label !== IDLE_LABEL);
+  /** True once at least one gesture-set template exists. */
+  get ready(): boolean {
+    return this.captures.some((c) => c.label && isGestureName(c.label));
   }
 
   get templateCount(): number {
@@ -111,43 +118,49 @@ export class GestureRecognizer {
 
   private handleSegment(samples: GestureSample[]): void {
     const features = extractFeatures(samples);
-    let gesture: string | null = null;
-    let nearest: TemplateMatch | null = null;
+    const nearest =
+      this.templateEntries.length > 0
+        ? nearestTemplate(toTemplateSeries(samples), this.templateEntries)
+        : null;
 
-    if (this.templateMode) {
-      nearest = nearestTemplate(
-        toTemplateSeries(samples),
-        this.templateEntries,
-      );
-      if (
-        nearest &&
-        nearest.distance <= this.rejectDistance &&
-        nearest.label !== IDLE_LABEL
-      ) {
-        gesture = nearest.label;
-      }
-    } else {
-      const rule = classifyGesture(features, {
-        minNetAngleDeg: this.minNetAngleDeg,
-      });
-      gesture = rule ? GESTURE_LABELS[rule] : null;
+    let gesture: GestureName | null = null;
+    if (
+      nearest &&
+      nearest.distance <= this.rejectDistance &&
+      isGestureName(nearest.label)
+    ) {
+      gesture = nearest.label;
+    }
+
+    // Merge repeats: the same gesture recognized again within the window is
+    // the same physical occurrence. The window slides, so a long repetition
+    // still fires only once.
+    let suppressed = false;
+    const now = Date.now();
+    if (gesture) {
+      suppressed =
+        gesture === this.lastFireGesture &&
+        now - this.lastFireAt <= MERGE_WINDOW_MS;
+      this.lastFireGesture = gesture;
+      this.lastFireAt = now;
     }
 
     const detection: Detection = {
       id: ++this.seq,
       gesture,
+      suppressed,
       nearest,
       features,
       samples,
-      detectedAt: Date.now(),
+      detectedAt: now,
     };
 
     this.detections = [detection, ...this.detections].slice(0, MAX_DETECTIONS);
-    if (gesture) {
+    if (gesture && !suppressed) {
       this.lastGesture = detection;
       store.addLocalEvent(
         "Web gesture",
-        gesture,
+        `${gesture} → ${GESTURE_COMMANDS[gesture]}`,
         Math.round((samples.at(-1)?.t ?? 0) * 1000),
       );
     }
@@ -235,6 +248,7 @@ export class GestureRecognizer {
       out.push({
         id: ++this.seq,
         gesture: null,
+        suppressed: false,
         nearest: null,
         features: extractFeatures(samples),
         samples,
