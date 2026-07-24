@@ -1,13 +1,23 @@
 import type { SensorSample } from "../ring";
 import { store } from "../store.svelte";
 import { classifyGesture } from "./classify";
+import {
+  IDLE_LABEL,
+  nearestTemplate,
+  toTemplateSeries,
+  type TemplateEntry,
+  type TemplateMatch,
+} from "./dtw";
 import { extractFeatures, type GestureFeatures } from "./features";
 import { DEFAULT_SEGMENT_CONFIG, SegmentDetector } from "./segment";
-import { GESTURE_LABELS, type GestureName, type GestureSample } from "./types";
+import { GESTURE_LABELS, type GestureSample } from "./types";
 
 export interface Detection {
   id: number;
-  gesture: GestureName | null;
+  /** Recognized gesture label, or null when the segment matched nothing. */
+  gesture: string | null;
+  /** Closest template even when rejected — shown in the UI to tune the threshold. */
+  nearest: TemplateMatch | null;
   features: GestureFeatures;
   samples: GestureSample[];
   detectedAt: number;
@@ -19,6 +29,15 @@ const MAX_DETECTIONS = 30;
 /** A stream gap longer than this means the ring left gesture mode; restart. */
 const STREAM_RESET_MS = 2000;
 const I16_FULL_SCALE = 32768;
+const STORAGE_KEY = "gesture-captures-v1";
+
+function isGestureSample(v: unknown): v is GestureSample {
+  if (typeof v !== "object" || v === null) return false;
+  const s = v as Record<string, unknown>;
+  return ["t", "gx", "gy", "gz", "ax", "ay", "az"].every(
+    (k) => typeof s[k] === "number",
+  );
+}
 
 export class GestureRecognizer {
   /** Normalized motion energy of the latest sample (1.0 = trigger level). */
@@ -29,23 +48,39 @@ export class GestureRecognizer {
 
   /** Capture tool: while set, every finished segment is saved under this label. */
   captureLabel = $state<string | null>(null);
+  /** Labeled segments; they double as the DTW template library. */
   captures = $state<Detection[]>([]);
 
   // Tunables surfaced in the UI.
   gyroStartDps = $state(DEFAULT_SEGMENT_CONFIG.gyroStartDps);
+  /** Reject a template match above this DTW distance. */
+  rejectDistance = $state(2.5);
+  /** Rule-mode fallback: minimum |net rotation| for a rotate, degrees. */
   minNetAngleDeg = $state(90);
 
   private detector = new SegmentDetector(() => ({
     ...DEFAULT_SEGMENT_CONFIG,
     gyroStartDps: this.gyroStartDps,
   }));
+  private templateEntries: TemplateEntry[] = [];
   private seq = 0;
   private lastBatchWallMs = 0;
 
   constructor() {
+    this.captures = this.loadCaptures();
+    this.rebuildTemplates();
     store.onImuBatch((samples) => {
       this.handleBatch(samples);
     });
+  }
+
+  /** True once at least one non-idle template exists; rules are bypassed then. */
+  get templateMode(): boolean {
+    return this.captures.some((c) => c.label && c.label !== IDLE_LABEL);
+  }
+
+  get templateCount(): number {
+    return this.templateEntries.length;
   }
 
   private handleBatch(raw: SensorSample[]): void {
@@ -76,12 +111,32 @@ export class GestureRecognizer {
 
   private handleSegment(samples: GestureSample[]): void {
     const features = extractFeatures(samples);
-    const gesture = classifyGesture(features, {
-      minNetAngleDeg: this.minNetAngleDeg,
-    });
+    let gesture: string | null = null;
+    let nearest: TemplateMatch | null = null;
+
+    if (this.templateMode) {
+      nearest = nearestTemplate(
+        toTemplateSeries(samples),
+        this.templateEntries,
+      );
+      if (
+        nearest &&
+        nearest.distance <= this.rejectDistance &&
+        nearest.label !== IDLE_LABEL
+      ) {
+        gesture = nearest.label;
+      }
+    } else {
+      const rule = classifyGesture(features, {
+        minNetAngleDeg: this.minNetAngleDeg,
+      });
+      gesture = rule ? GESTURE_LABELS[rule] : null;
+    }
+
     const detection: Detection = {
       id: ++this.seq,
       gesture,
+      nearest,
       features,
       samples,
       detectedAt: Date.now(),
@@ -92,7 +147,7 @@ export class GestureRecognizer {
       this.lastGesture = detection;
       store.addLocalEvent(
         "Web gesture",
-        GESTURE_LABELS[gesture],
+        gesture,
         Math.round((samples.at(-1)?.t ?? 0) * 1000),
       );
     }
@@ -101,11 +156,21 @@ export class GestureRecognizer {
         ...this.captures,
         { ...detection, label: this.captureLabel },
       ];
+      this.persistCaptures();
+      this.rebuildTemplates();
     }
+  }
+
+  removeLabel(label: string): void {
+    this.captures = this.captures.filter((c) => c.label !== label);
+    this.persistCaptures();
+    this.rebuildTemplates();
   }
 
   clearCaptures(): void {
     this.captures = [];
+    this.persistCaptures();
+    this.rebuildTemplates();
   }
 
   exportCaptures(): void {
@@ -116,7 +181,6 @@ export class GestureRecognizer {
       gyroRangeDps: store.gyroRangeDps,
       captures: this.captures.map((c) => ({
         label: c.label,
-        classified: c.gesture,
         features: c.features,
         samples: c.samples,
       })),
@@ -130,6 +194,55 @@ export class GestureRecognizer {
     a.download = `gesture-captures-${Date.now()}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  private rebuildTemplates(): void {
+    this.templateEntries = this.captures.flatMap((c) =>
+      c.label ? [{ label: c.label, series: toTemplateSeries(c.samples) }] : [],
+    );
+  }
+
+  private persistCaptures(): void {
+    const minimal = this.captures.map((c) => ({
+      label: c.label,
+      samples: c.samples,
+      detectedAt: c.detectedAt,
+    }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(minimal));
+  }
+
+  /** Boundary validation of untrusted storage: malformed entries are dropped. */
+  private loadCaptures(): Detection[] {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+    if (!Array.isArray(parsed)) return [];
+    const out: Detection[] = [];
+    for (const item of parsed) {
+      if (typeof item !== "object" || item === null) continue;
+      const c = item as Record<string, unknown>;
+      const label = c["label"];
+      const rawSamples = c["samples"];
+      const detectedAt = c["detectedAt"];
+      if (typeof label !== "string" || !Array.isArray(rawSamples)) continue;
+      const samples = rawSamples.filter(isGestureSample);
+      if (samples.length < 2) continue;
+      out.push({
+        id: ++this.seq,
+        gesture: null,
+        nearest: null,
+        features: extractFeatures(samples),
+        samples,
+        detectedAt: typeof detectedAt === "number" ? detectedAt : 0,
+        label,
+      });
+    }
+    return out;
   }
 }
 

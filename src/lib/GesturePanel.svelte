@@ -1,37 +1,35 @@
 <script lang="ts">
-  import { Circle, Download, Trash2 } from "@lucide/svelte";
-  import type { GestureFeatures } from "./gesture/features";
+  import { Circle, Download, Trash2, X } from "@lucide/svelte";
+  import { IDLE_LABEL } from "./gesture/dtw";
+  import type { Detection } from "./gesture/recognizer.svelte";
   import { recognizer } from "./gesture/recognizer.svelte";
-  import { GESTURE_LABELS } from "./gesture/types";
   import { store } from "./store.svelte";
 
-  const CAPTURE_OPTIONS = [
-    ...Object.entries(GESTURE_LABELS).map(([value, label]) => ({
-      value,
-      label,
-    })),
-    { value: "idle", label: "Idle / other" },
-  ];
-  let captureChoice = $state("rotate_front");
+  let captureChoice = $state("");
 
   const capturing = $derived(recognizer.captureLabel !== null);
-  const captureMatches = $derived(
-    recognizer.captures.filter(
-      (c) => (c.gesture ?? "idle") === (c.label ?? "idle"),
-    ).length,
-  );
+  const labelCounts = $derived.by(() => {
+    const counts: Record<string, number> = {};
+    for (const c of recognizer.captures) {
+      const label = c.label ?? "?";
+      counts[label] = (counts[label] ?? 0) + 1;
+    }
+    return Object.entries(counts);
+  });
 
   function toggleCapture(): void {
-    recognizer.captureLabel = capturing ? null : captureChoice;
+    recognizer.captureLabel = capturing ? null : captureChoice.trim();
   }
 
-  function summary(f: GestureFeatures): string {
+  function summary(d: Detection): string {
+    const f = d.features;
     const net = Math.round(f.netAngle[f.dominantAxis]);
-    return (
+    const base =
       `${f.dominantAxis.toUpperCase()} ${net >= 0 ? "+" : ""}${net}° · ` +
-      `rev ${f.reversals} · ${f.peakAccelDev.toFixed(1)}g · ` +
-      `${Math.round(f.durationMs)}ms`
-    );
+      `${f.peakAccelDev.toFixed(1)}g · ${Math.round(f.durationMs)}ms`;
+    return d.nearest
+      ? `${base} · ≈${d.nearest.label} d=${d.nearest.distance.toFixed(2)}`
+      : base;
   }
 
   function timeAgo(ms: number): string {
@@ -46,7 +44,11 @@
   <div class="mb-3 flex items-center justify-between">
     <h2 class="font-semibold">Web Gestures</h2>
     <span class="text-xs text-gray-400">
-      rule-based · rotate front/back · wave · punch
+      {#if recognizer.templateMode}
+        template matching · {recognizer.templateCount} templates
+      {:else}
+        built-in rules · record templates to use custom gestures
+      {/if}
     </span>
   </div>
 
@@ -80,11 +82,9 @@
   <!-- Last recognized gesture -->
   <div class="mb-3 rounded bg-gray-50 p-3 text-center">
     {#if recognizer.lastGesture?.gesture}
-      <div class="text-2xl font-bold">
-        {GESTURE_LABELS[recognizer.lastGesture.gesture]}
-      </div>
+      <div class="text-2xl font-bold">{recognizer.lastGesture.gesture}</div>
       <div class="text-xs text-gray-500">
-        {summary(recognizer.lastGesture.features)} ·
+        {summary(recognizer.lastGesture)} ·
         {timeAgo(recognizer.lastGesture.detectedAt)}
       </div>
     {:else}
@@ -95,22 +95,28 @@
   <div class="grid gap-4 sm:grid-cols-2">
     <!-- Capture tool -->
     <div>
-      <h3 class="mb-2 text-sm font-medium text-gray-700">Capture tool</h3>
+      <h3 class="mb-2 text-sm font-medium text-gray-700">Gesture templates</h3>
       <div class="mb-2 flex items-center gap-2">
-        <select
-          class="flex-1 rounded border border-gray-300 px-2 py-1 text-sm"
+        <input
+          type="text"
+          list="gesture-labels"
+          placeholder="gesture name, e.g. circle"
+          class="min-w-0 flex-1 rounded border border-gray-300 px-2 py-1 text-sm"
           bind:value={captureChoice}
           disabled={capturing}
-        >
-          {#each CAPTURE_OPTIONS as opt (opt.value)}
-            <option value={opt.value}>{opt.label}</option>
+        />
+        <datalist id="gesture-labels">
+          {#each labelCounts as [label] (label)}
+            <option value={label}></option>
           {/each}
-        </select>
+          <option value={IDLE_LABEL}></option>
+        </datalist>
         <button
-          class="flex items-center gap-1 rounded px-3 py-1 text-sm font-medium text-white
+          class="flex items-center gap-1 rounded px-3 py-1 text-sm font-medium text-white disabled:opacity-40
             {capturing
             ? 'bg-red-500 hover:bg-red-600'
             : 'bg-gray-800 hover:bg-black'}"
+          disabled={!capturing && captureChoice.trim() === ""}
           onclick={toggleCapture}
         >
           <Circle size={12} fill={capturing ? "currentColor" : "none"} />
@@ -120,17 +126,36 @@
       <p class="mb-2 text-xs text-gray-500">
         {#if capturing}
           Recording every detected segment as “{recognizer.captureLabel}”…
+          perform the gesture a few times, then Stop.
         {:else}
-          Pick a label, hit Record, then perform the gesture repeatedly.
+          Name a gesture, hit Record, perform it 3–5 times. Recorded segments
+          become matching templates immediately. Label “{IDLE_LABEL}” records
+          negative templates.
         {/if}
       </p>
+
+      {#if labelCounts.length > 0}
+        <ul class="mb-2 flex flex-wrap gap-1">
+          {#each labelCounts as [label, count] (label)}
+            <li
+              class="flex items-center gap-1 rounded-full bg-gray-100 py-0.5 pr-1 pl-2 text-xs text-gray-700"
+            >
+              {label} × {count}
+              <button
+                class="rounded-full p-0.5 text-gray-400 hover:bg-gray-200 hover:text-red-600"
+                aria-label={`Delete templates for ${label}`}
+                onclick={() => {
+                  recognizer.removeLabel(label);
+                }}
+              >
+                <X size={12} />
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+
       <div class="flex items-center gap-3 text-sm">
-        <span class="text-gray-600">
-          {recognizer.captures.length} captured
-          {#if recognizer.captures.length > 0}
-            · {captureMatches} match
-          {/if}
-        </span>
         <button
           class="flex items-center gap-1 text-gray-500 hover:text-gray-800 disabled:opacity-40"
           disabled={recognizer.captures.length === 0}
@@ -147,7 +172,7 @@
             recognizer.clearCaptures();
           }}
         >
-          <Trash2 size={14} /> Clear
+          <Trash2 size={14} /> Clear all
         </button>
       </div>
     </div>
@@ -166,17 +191,31 @@
           bind:value={recognizer.gyroStartDps}
         />
       </label>
-      <label class="block text-xs text-gray-500">
-        Min rotation: {recognizer.minNetAngleDeg}°
-        <input
-          type="range"
-          min="45"
-          max="180"
-          step="5"
-          class="w-full"
-          bind:value={recognizer.minNetAngleDeg}
-        />
-      </label>
+      {#if recognizer.templateMode}
+        <label class="block text-xs text-gray-500">
+          Match strictness: d ≤ {recognizer.rejectDistance.toFixed(1)}
+          <input
+            type="range"
+            min="1"
+            max="4"
+            step="0.1"
+            class="w-full"
+            bind:value={recognizer.rejectDistance}
+          />
+        </label>
+      {:else}
+        <label class="block text-xs text-gray-500">
+          Min rotation: {recognizer.minNetAngleDeg}°
+          <input
+            type="range"
+            min="45"
+            max="180"
+            step="5"
+            class="w-full"
+            bind:value={recognizer.minNetAngleDeg}
+          />
+        </label>
+      {/if}
     </div>
   </div>
 
@@ -189,11 +228,9 @@
           class="flex items-baseline justify-between gap-3 border-b border-gray-100 py-1"
         >
           <span class="font-medium {d.gesture ? '' : 'text-gray-400'}">
-            {d.gesture ? GESTURE_LABELS[d.gesture] : "unknown"}
+            {d.gesture ?? "no match"}
           </span>
-          <span class="flex-1 truncate text-gray-500"
-            >{summary(d.features)}</span
-          >
+          <span class="flex-1 truncate text-gray-500">{summary(d)}</span>
           <span class="shrink-0 text-xs text-gray-400">
             {timeAgo(d.detectedAt)}
           </span>

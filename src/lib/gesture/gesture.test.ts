@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { classifyGesture } from "./classify";
+import {
+  dtwDistance,
+  nearestTemplate,
+  TEMPLATE_LENGTH,
+  toTemplateSeries,
+} from "./dtw";
 import { extractFeatures } from "./features";
 import { DEFAULT_SEGMENT_CONFIG, SegmentDetector } from "./segment";
 import type { GestureSample } from "./types";
@@ -75,6 +81,36 @@ describe("extractFeatures + classifyGesture", () => {
       synth(1, (t) => ({ gx: 20 * Math.sin(t * 30), ay: 0.05 })),
     );
     expect(classifyGesture(f)).toBeNull();
+  });
+});
+
+describe("DTW template matching", () => {
+  const rotate = toTemplateSeries(synth(1, rotateLobe(300, 1)));
+  const wave = toTemplateSeries(synth(1.2, waveOscillation(250, 3, 1.2)));
+  const punch = toTemplateSeries(synth(0.5, punchSpike(2.2, 0.5)));
+
+  test("series has fixed length and 6 channels", () => {
+    expect(rotate.length).toBe(TEMPLATE_LENGTH);
+    expect(rotate.every((f) => f.length === 6)).toBeTrue();
+  });
+
+  test("time/amplitude-warped repeat is closer than a different gesture", () => {
+    const rotateWarped = toTemplateSeries(synth(0.7, rotateLobe(220, 0.7)));
+    const sameDist = dtwDistance(rotateWarped, rotate);
+    expect(sameDist).toBeLessThan(dtwDistance(rotateWarped, wave));
+    expect(sameDist).toBeLessThan(dtwDistance(rotateWarped, punch));
+    expect(sameDist).toBeLessThan(2); // within the default reject threshold
+  });
+
+  test("nearestTemplate picks the matching label", () => {
+    const templates = [
+      { label: "rotate", series: rotate },
+      { label: "wave", series: wave },
+      { label: "punch", series: punch },
+    ];
+    const query = toTemplateSeries(synth(0.9, waveOscillation(300, 3, 0.9)));
+    expect(nearestTemplate(query, templates)?.label).toBe("wave");
+    expect(nearestTemplate(query, [])).toBeNull();
   });
 });
 
