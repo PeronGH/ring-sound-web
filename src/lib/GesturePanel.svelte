@@ -4,6 +4,7 @@
   import { IDLE_LABEL } from "./gesture/dtw";
   import type { Detection } from "./gesture/recognizer.svelte";
   import { CONFIRM_COUNT, recognizer } from "./gesture/recognizer.svelte";
+  import { rawRecorder } from "./gesture/raw-recorder.svelte";
   import { GESTURE_COMMANDS } from "./gesture/types";
   import { store } from "./store.svelte";
 
@@ -192,6 +193,54 @@
           }}
         >
           <Trash2 size={14} /> Clear all
+        </button>
+      </div>
+
+      <h3 class="mt-4 mb-2 text-sm font-medium text-gray-700">Raw capture</h3>
+      <p class="mb-2 text-xs text-gray-500">
+        Logs the full IMU stream unmodified — raw i16 counts, device timestamps,
+        and sensor ranges — with no segmentation or trimming.
+      </p>
+      <div class="mb-2 flex items-center gap-2">
+        <button
+          class="flex items-center gap-1 rounded px-3 py-1 text-sm font-medium text-white
+            {rawRecorder.recording
+            ? 'bg-red-500 hover:bg-red-600'
+            : 'bg-gray-800 hover:bg-black'}"
+          onclick={() => {
+            rawRecorder.toggle();
+          }}
+        >
+          <Circle
+            size={12}
+            fill={rawRecorder.recording ? "currentColor" : "none"}
+          />
+          {rawRecorder.recording ? "Stop" : "Record raw"}
+        </button>
+        <span class="text-xs text-gray-500">
+          {rawRecorder.sampleCount} samples · {(
+            rawRecorder.durationMs / 1000
+          ).toFixed(1)}s
+        </span>
+      </div>
+      <div class="flex items-center gap-3 text-sm">
+        <button
+          class="flex items-center gap-1 text-gray-500 hover:text-gray-800 disabled:opacity-40"
+          disabled={rawRecorder.recording || rawRecorder.sampleCount === 0}
+          onclick={() => {
+            rawRecorder.export();
+          }}
+        >
+          <Download size={14} /> Export raw
+        </button>
+        <button
+          class="flex items-center gap-1 text-gray-500 hover:text-red-600 disabled:opacity-40"
+          disabled={rawRecorder.recording || rawRecorder.sampleCount === 0}
+          onclick={() => {
+            rawRecorder.clear();
+          }}
+        >
+          <Trash2 size={14} /> Clear raw
         </button>
       </div>
     </div>
