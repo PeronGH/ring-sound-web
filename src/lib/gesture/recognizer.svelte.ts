@@ -1,6 +1,7 @@
 import type { SensorSample } from "../ring";
 import { store } from "../store.svelte";
 import {
+  calibrateRejectDistance,
   nearestTemplate,
   toTemplateSeries,
   type TemplateEntry,
@@ -66,8 +67,9 @@ export class GestureRecognizer {
 
   // Tunables surfaced in the UI.
   gyroStartDps = $state(DEFAULT_SEGMENT_CONFIG.gyroStartDps);
-  /** Reject a template match above this DTW distance. */
-  rejectDistance = $state(2.5);
+  /** Reject a template match above this DTW distance. Auto-calibrated from
+   * the template library whenever it changes; still user-adjustable. */
+  rejectDistance = $state(1.5);
 
   private detector = new SegmentDetector(() => ({
     ...DEFAULT_SEGMENT_CONFIG,
@@ -223,6 +225,9 @@ export class GestureRecognizer {
     this.templateEntries = this.captures.flatMap((c) =>
       c.label ? [{ label: c.label, series: toTemplateSeries(c.samples) }] : [],
     );
+    if (this.templateEntries.length > 0) {
+      this.rejectDistance = calibrateRejectDistance(this.templateEntries);
+    }
   }
 
   private persistCaptures(): void {

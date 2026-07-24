@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  calibrateRejectDistance,
   dtwDistance,
   nearestTemplate,
   TEMPLATE_LENGTH,
@@ -84,6 +85,30 @@ describe("DTW template matching", () => {
     expect(sameDist).toBeLessThan(dtwDistance(rotateWarped, wave));
     expect(sameDist).toBeLessThan(dtwDistance(rotateWarped, punch));
     expect(sameDist).toBeLessThan(2); // within the default reject threshold
+  });
+
+  test("calibrated threshold separates intra from inter distances", () => {
+    const entries = [
+      { label: "slide", series: rotate },
+      {
+        label: "slide",
+        series: toTemplateSeries(synth(0.8, rotateLobe(260, 0.8))),
+      },
+      { label: "allow", series: wave },
+      {
+        label: "allow",
+        series: toTemplateSeries(synth(0.9, waveOscillation(300, 3, 0.9))),
+      },
+    ];
+    const threshold = calibrateRejectDistance(entries);
+    for (const a of entries) {
+      for (const b of entries) {
+        if (a === b) continue;
+        const d = dtwDistance(a.series, b.series);
+        if (a.label === b.label) expect(d).toBeLessThan(threshold);
+        else expect(d).toBeGreaterThan(threshold);
+      }
+    }
   });
 
   test("nearestTemplate picks the matching label", () => {

@@ -3,7 +3,7 @@ import type { GestureSample } from "./types";
 /** Captures with this label act as negative templates: a nearest-idle match is rejected. */
 export const IDLE_LABEL = "idle";
 
-export const TEMPLATE_LENGTH = 32;
+export const TEMPLATE_LENGTH = 64;
 const BAND = Math.ceil(TEMPLATE_LENGTH * 0.2);
 /** Physical floors keep near-still sensor blocks from amplifying noise. */
 const GYRO_RMS_FLOOR_DPS = 10;
@@ -113,6 +113,46 @@ export function dtwDistance(a: Series, b: Series): number {
     [prev, cur] = [cur, prev];
   }
   return Math.sqrt(get(prev, m) / (n + m));
+}
+
+const CALIBRATE_FALLBACK = 1.5;
+const CALIBRATE_MARGIN = 0.4;
+const CALIBRATE_MIN = 1.0;
+const CALIBRATE_MAX = 2.5;
+
+/**
+ * Data-driven reject threshold: the midpoint between the worst same-label
+ * nearest-neighbor distance (queries must be accepted) and the best
+ * cross-label distance (idle counts as its own label, so idle↔gesture
+ * distances bound the threshold from above too).
+ */
+export function calibrateRejectDistance(templates: TemplateEntry[]): number {
+  let intraMax: number | null = null;
+  let interMin: number | null = null;
+  for (let i = 0; i < templates.length; i++) {
+    const a = templates[i];
+    if (!a) continue;
+    let nn: number | null = null;
+    for (let j = 0; j < templates.length; j++) {
+      if (i === j) continue;
+      const b = templates[j];
+      if (!b) continue;
+      const d = dtwDistance(a.series, b.series);
+      if (a.label === b.label) {
+        if (nn === null || d < nn) nn = d;
+      } else if (interMin === null || d < interMin) {
+        interMin = d;
+      }
+    }
+    if (nn !== null && (intraMax === null || nn > intraMax)) intraMax = nn;
+  }
+  const raw =
+    intraMax === null
+      ? CALIBRATE_FALLBACK
+      : interMin === null
+        ? intraMax + CALIBRATE_MARGIN
+        : (intraMax + interMin) / 2;
+  return Math.min(Math.max(raw, CALIBRATE_MIN), CALIBRATE_MAX);
 }
 
 /** 1-nearest-neighbor over the template library; null when the library is empty. */

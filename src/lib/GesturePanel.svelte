@@ -205,16 +205,19 @@
         />
       </label>
       <label class="block text-xs text-gray-500">
-        Match strictness: d ≤ {recognizer.rejectDistance.toFixed(1)}
+        Match strictness: d ≤ {recognizer.rejectDistance.toFixed(2)}
         <input
           type="range"
           min="1"
-          max="4"
-          step="0.1"
+          max="2.5"
+          step="0.05"
           class="w-full"
           bind:value={recognizer.rejectDistance}
         />
       </label>
+      <p class="mt-1 text-xs text-gray-400">
+        Auto-calibrated whenever templates change; drag to override.
+      </p>
     </div>
   </div>
 
