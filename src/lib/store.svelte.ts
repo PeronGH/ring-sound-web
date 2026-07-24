@@ -13,6 +13,7 @@ import {
   sensorGestureName,
   startSensorReport,
   unsupportedReason,
+  type SensorSample,
   type SystemInfo,
 } from "./ring";
 import { parseSensorDataBatch } from "./ring/protocol/parsers";
@@ -61,6 +62,8 @@ export class RingStore {
   imuRunning = $state(false);
   imuMode = $state<ImuMode>("unknown");
   sampleRateHz = $state(0);
+  accelRangeG = $state(0);
+  gyroRangeDps = $state(0);
   /** Bumped on every IMU batch so charts can pull from the ring buffers. */
   imuRev = $state(0);
 
@@ -84,6 +87,7 @@ export class RingStore {
 
   private client: RingSoundClient | null = null;
   private eventSeq = 0;
+  private imuListeners: ((samples: SensorSample[]) => void)[] = [];
   private imuPollTimer: ReturnType<typeof setInterval> | null = null;
   private imuStarting = false;
   private lastImuSampleAt = 0;
@@ -178,6 +182,8 @@ export class RingStore {
     try {
       const info = await startSensorReport(client, IMU_START_TIMEOUT_MS);
       this.sampleRateHz = info.sampleRateHz;
+      this.accelRangeG = info.accelRangeG;
+      this.gyroRangeDps = info.gyroRangeDps;
       this.imuMode = "gesture";
       this.imuRunning = true;
       this.lastImuSampleAt = Date.now();
@@ -262,6 +268,7 @@ export class RingStore {
       this.lastImuSampleAt = Date.now();
       this.imuRunning = true;
       this.imuMode = "gesture";
+      for (const listener of this.imuListeners) listener(batch.samples);
     });
 
     this.registerEvent(client, Command.EVENT_GESTURE, "Gesture", (body) => {
@@ -285,6 +292,26 @@ export class RingStore {
       "Key single-press",
       () => "mode toggle attempt",
     );
+  }
+
+  /** Subscribe to live IMU batches. Returns an unsubscribe function. */
+  onImuBatch(listener: (samples: SensorSample[]) => void): () => void {
+    this.imuListeners.push(listener);
+    return () => {
+      this.imuListeners = this.imuListeners.filter((l) => l !== listener);
+    };
+  }
+
+  /** Append a browser-side event (e.g. web gesture recognition) to the feed. */
+  addLocalEvent(kind: string, detail: string, deviceTimeMs = 0): void {
+    const event: UiEvent = {
+      id: ++this.eventSeq,
+      kind,
+      detail,
+      deviceTimeMs,
+      receivedAt: Date.now(),
+    };
+    this.events = [event, ...this.events].slice(0, MAX_EVENTS);
   }
 
   private registerEvent(
