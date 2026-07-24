@@ -1,6 +1,10 @@
 import type { SensorSample } from "../ring";
 import { store } from "../store.svelte";
 import {
+  BUILTIN_REJECT_DISTANCE,
+  BUILTIN_TEMPLATES,
+} from "./builtin-templates";
+import {
   calibrateRejectDistance,
   nearestTemplate,
   toTemplateSeries,
@@ -69,7 +73,7 @@ export class GestureRecognizer {
   gyroStartDps = $state(DEFAULT_SEGMENT_CONFIG.gyroStartDps);
   /** Reject a template match above this DTW distance. Auto-calibrated from
    * the template library whenever it changes; still user-adjustable. */
-  rejectDistance = $state(1.5);
+  rejectDistance = $state(BUILTIN_REJECT_DISTANCE);
 
   private detector = new SegmentDetector(() => ({
     ...DEFAULT_SEGMENT_CONFIG,
@@ -89,11 +93,17 @@ export class GestureRecognizer {
 
   /** True once at least one gesture-set template exists. */
   get ready(): boolean {
-    return this.captures.some((c) => c.label && isGestureName(c.label));
+    return (
+      BUILTIN_TEMPLATES.some((t) => isGestureName(t.label)) ||
+      this.captures.some((c) => c.label && isGestureName(c.label))
+    );
   }
 
   get templateCount(): number {
-    return this.templateEntries.length;
+    return (
+      BUILTIN_TEMPLATES.length +
+      this.captures.filter((c) => c.label !== undefined).length
+    );
   }
 
   private handleBatch(raw: SensorSample[]): void {
@@ -222,9 +232,14 @@ export class GestureRecognizer {
   }
 
   private rebuildTemplates(): void {
-    this.templateEntries = this.captures.flatMap((c) =>
-      c.label ? [{ label: c.label, series: toTemplateSeries(c.samples) }] : [],
-    );
+    this.templateEntries = [
+      ...BUILTIN_TEMPLATES,
+      ...this.captures.flatMap((c) =>
+        c.label
+          ? [{ label: c.label, series: toTemplateSeries(c.samples) }]
+          : [],
+      ),
+    ];
     if (this.templateEntries.length > 0) {
       this.rejectDistance = calibrateRejectDistance(this.templateEntries);
     }

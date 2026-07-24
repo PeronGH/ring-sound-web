@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  BUILTIN_REJECT_DISTANCE,
+  BUILTIN_TEMPLATES,
+} from "./builtin-templates";
+import {
   calibrateRejectDistance,
   dtwDistance,
   nearestTemplate,
@@ -120,6 +124,21 @@ describe("DTW template matching", () => {
     const query = toTemplateSeries(synth(0.9, waveOscillation(300, 3, 0.9)));
     expect(nearestTemplate(query, templates)?.label).toBe("allow");
     expect(nearestTemplate(query, [])).toBeNull();
+  });
+});
+
+describe("builtin templates", () => {
+  test("are well-formed and cover the gesture set", () => {
+    expect(BUILTIN_TEMPLATES.length).toBeGreaterThan(0);
+    for (const t of BUILTIN_TEMPLATES) {
+      expect(t.series.length).toBe(TEMPLATE_LENGTH);
+      expect(t.series.every((f) => f.length === 6)).toBeTrue();
+    }
+    const labels = new Set(BUILTIN_TEMPLATES.map((t) => t.label));
+    expect(labels.has("slide")).toBeTrue();
+    expect(labels.has("allow")).toBeTrue();
+    expect(BUILTIN_REJECT_DISTANCE).toBeGreaterThan(1);
+    expect(BUILTIN_REJECT_DISTANCE).toBeLessThan(2.5);
   });
 });
 

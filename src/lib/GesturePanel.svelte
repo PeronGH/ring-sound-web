@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Circle, Download, Trash2, X } from "@lucide/svelte";
+  import { BUILTIN_TEMPLATES } from "./gesture/builtin-templates";
   import { IDLE_LABEL } from "./gesture/dtw";
   import type { Detection } from "./gesture/recognizer.svelte";
   import { CONFIRM_COUNT, recognizer } from "./gesture/recognizer.svelte";
@@ -167,6 +168,11 @@
           {/each}
         </ul>
       {/if}
+
+      <p class="mb-2 text-xs text-gray-400">
+        {BUILTIN_TEMPLATES.length} built-in templates are always active; recorded
+        ones add on top.
+      </p>
 
       <div class="flex items-center gap-3 text-sm">
         <button

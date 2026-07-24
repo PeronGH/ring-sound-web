@@ -10,10 +10,20 @@ Discover and connect to the ring, then view device info and battery, stream live
 IMU (accelerometer/gyroscope) charts, watch gesture/tap/key events, and download
 recordings as raw `.bin`. A browser-side recognizer detects two custom gestures
 from the live IMU stream in real time — **slide** (switch) and **allow**
-(confirm): record each 3–5 times in the capture tool and the segments
-immediately become DTW matching templates (persisted in localStorage,
-exportable as JSON) — no training step. As a debounce against false triggers,
-a command fires only when its gesture is recognized twice in a row within 3 s.
+(confirm) — via DTW template matching, no training step. A pre-recorded
+template set is baked into `src/lib/gesture/builtin-templates.ts`, so
+recognition works out of the box; the capture tool can record additional
+templates (persisted in localStorage, exportable as JSON). The reject
+threshold auto-calibrates from the template library, and as a debounce against
+false triggers a command fires only when its gesture is recognized twice in a
+row within 3 s.
+
+To re-bake the built-in templates from a capture export (datasets live in
+`records/`):
+
+```sh
+bun scripts/bake-templates.ts records/<export>.json && bun run format
+```
 
 > **Requirements:** Web Bluetooth is Chromium-only (Chrome/Edge on desktop or
 > Android — no Firefox, no Safari/iOS) and needs a secure context (HTTPS or
