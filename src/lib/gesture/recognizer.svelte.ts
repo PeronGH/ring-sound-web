@@ -1,21 +1,10 @@
 import type { SensorSample } from "../ring";
 import { store } from "../store.svelte";
-import {
-  BUILTIN_REJECT_DISTANCE,
-  BUILTIN_TEMPLATES,
-} from "./builtin-templates";
-import {
-  calibrateRejectDistance,
-  nearestTemplate,
-  toTemplateSeries,
-  type TemplateEntry,
-  type TemplateMatch,
-} from "./dtw";
+import { classifyGesture, type GestureDecision } from "./classify";
 import { extractFeatures, type GestureFeatures } from "./features";
 import { DEFAULT_SEGMENT_CONFIG, SegmentDetector } from "./segment";
 import {
   GESTURE_COMMANDS,
-  isGestureName,
   type GestureName,
   type GestureSample,
 } from "./types";
@@ -26,8 +15,8 @@ export interface Detection {
   gesture: GestureName | null;
   /** True when this recognition completed the confirmation and fired the command. */
   fired: boolean;
-  /** Closest template even when rejected — shown in the UI to tune the threshold. */
-  nearest: TemplateMatch | null;
+  /** Heuristic classifier output — shown in the UI to tune the thresholds. */
+  decision: GestureDecision;
   features: GestureFeatures;
   samples: GestureSample[];
   detectedAt: number;
@@ -66,44 +55,33 @@ export class GestureRecognizer {
 
   /** Capture tool: while set, every finished segment is saved under this label. */
   captureLabel = $state<string | null>(null);
-  /** Labeled segments; they double as the DTW template library. */
+  /** Labeled segments, kept for validation and export (not used for matching). */
   captures = $state<Detection[]>([]);
 
-  // Tunables surfaced in the UI.
+  // Tunable surfaced in the UI.
   gyroStartDps = $state(DEFAULT_SEGMENT_CONFIG.gyroStartDps);
-  /** Reject a template match above this DTW distance. Auto-calibrated from
-   * the template library whenever it changes; still user-adjustable. */
-  rejectDistance = $state(BUILTIN_REJECT_DISTANCE);
 
   private detector = new SegmentDetector(() => ({
     ...DEFAULT_SEGMENT_CONFIG,
     gyroStartDps: this.gyroStartDps,
   }));
-  private templateEntries: TemplateEntry[] = [];
   private seq = 0;
   private lastBatchWallMs = 0;
 
   constructor() {
     this.captures = this.loadCaptures();
-    this.rebuildTemplates();
     store.onImuBatch((samples) => {
       this.handleBatch(samples);
     });
   }
 
-  /** True once at least one gesture-set template exists. */
-  get ready(): boolean {
-    return (
-      BUILTIN_TEMPLATES.some((t) => isGestureName(t.label)) ||
-      this.captures.some((c) => c.label && isGestureName(c.label))
-    );
-  }
-
-  get templateCount(): number {
-    return (
-      BUILTIN_TEMPLATES.length +
-      this.captures.filter((c) => c.label !== undefined).length
-    );
+  /** Fraction of recorded captures the classifier labels correctly. */
+  get captureAccuracy(): { correct: number; total: number } {
+    const labeled = this.captures.filter((c) => c.label !== undefined);
+    const correct = labeled.filter(
+      (c) => (c.decision.gesture ?? "idle") === c.label,
+    ).length;
+    return { correct, total: labeled.length };
   }
 
   private handleBatch(raw: SensorSample[]): void {
@@ -134,23 +112,11 @@ export class GestureRecognizer {
 
   private handleSegment(samples: GestureSample[]): void {
     const features = extractFeatures(samples);
-    const nearest =
-      this.templateEntries.length > 0
-        ? nearestTemplate(toTemplateSeries(samples), this.templateEntries)
-        : null;
-
-    let gesture: GestureName | null = null;
-    if (
-      nearest &&
-      nearest.distance <= this.rejectDistance &&
-      isGestureName(nearest.label)
-    ) {
-      gesture = nearest.label;
-    }
+    const decision = classifyGesture(features);
+    const gesture = decision.gesture;
 
     // Debounce: fire only when the same gesture is recognized CONFIRM_COUNT
-    // times in a row within the window. A stray single match — the main
-    // false-trigger mode of nearest-template matching — never fires.
+    // times in a row within the window. A stray single match never fires.
     let fired = false;
     const now = Date.now();
     if (gesture) {
@@ -171,7 +137,7 @@ export class GestureRecognizer {
       id: ++this.seq,
       gesture,
       fired,
-      nearest,
+      decision,
       features,
       samples,
       detectedAt: now,
@@ -192,20 +158,17 @@ export class GestureRecognizer {
         { ...detection, label: this.captureLabel },
       ];
       this.persistCaptures();
-      this.rebuildTemplates();
     }
   }
 
   removeLabel(label: string): void {
     this.captures = this.captures.filter((c) => c.label !== label);
     this.persistCaptures();
-    this.rebuildTemplates();
   }
 
   clearCaptures(): void {
     this.captures = [];
     this.persistCaptures();
-    this.rebuildTemplates();
   }
 
   exportCaptures(): void {
@@ -229,20 +192,6 @@ export class GestureRecognizer {
     a.download = `gesture-captures-${Date.now()}.json`;
     a.click();
     URL.revokeObjectURL(url);
-  }
-
-  private rebuildTemplates(): void {
-    this.templateEntries = [
-      ...BUILTIN_TEMPLATES,
-      ...this.captures.flatMap((c) =>
-        c.label
-          ? [{ label: c.label, series: toTemplateSeries(c.samples) }]
-          : [],
-      ),
-    ];
-    if (this.templateEntries.length > 0) {
-      this.rejectDistance = calibrateRejectDistance(this.templateEntries);
-    }
   }
 
   private persistCaptures(): void {
@@ -275,12 +224,13 @@ export class GestureRecognizer {
       if (typeof label !== "string" || !Array.isArray(rawSamples)) continue;
       const samples = rawSamples.filter(isGestureSample);
       if (samples.length < 2) continue;
+      const features = extractFeatures(samples);
       out.push({
         id: ++this.seq,
         gesture: null,
         fired: false,
-        nearest: null,
-        features: extractFeatures(samples),
+        decision: classifyGesture(features),
+        features,
         samples,
         detectedAt: typeof detectedAt === "number" ? detectedAt : 0,
         label,

@@ -1,16 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-  BUILTIN_REJECT_DISTANCE,
-  BUILTIN_TEMPLATES,
-} from "./builtin-templates";
-import {
-  calibrateRejectDistance,
-  dtwDistance,
-  nearestTemplate,
-  TEMPLATE_LENGTH,
-  toTemplateSeries,
-} from "./dtw";
-import { extractFeatures } from "./features";
+import { classifyGesture } from "./classify";
+import { extractFeatures, type GestureFeatures } from "./features";
 import { DEFAULT_SEGMENT_CONFIG, SegmentDetector } from "./segment";
 import type { GestureSample } from "./types";
 
@@ -73,72 +63,67 @@ describe("extractFeatures", () => {
   });
 });
 
-describe("DTW template matching", () => {
-  const rotate = toTemplateSeries(synth(1, rotateLobe(300, 1)));
-  const wave = toTemplateSeries(synth(1.2, waveOscillation(250, 3, 1.2)));
-  const punch = toTemplateSeries(synth(0.5, punchSpike(2.2, 0.5)));
+describe("classifyGesture", () => {
+  /** Build a feature vector from per-axis swings and a peak gyro rate. */
+  function feat(
+    swing: { x: number; y: number; z: number },
+    peakGyroDps: number,
+  ): GestureFeatures {
+    const dominantAxis =
+      swing.x >= swing.y && swing.x >= swing.z
+        ? "x"
+        : swing.y >= swing.z
+          ? "y"
+          : "z";
+    return {
+      durationMs: 1500,
+      netAngle: { x: 0, y: 0, z: 0 },
+      totalSwing: swing,
+      dominantAxis,
+      reversals: 0,
+      peakAccelDev: 1,
+      peakGyroDps,
+    };
+  }
 
-  test("series has fixed length and 6 channels", () => {
-    expect(rotate.length).toBe(TEMPLATE_LENGTH);
-    expect(rotate.every((f) => f.length === 6)).toBeTrue();
+  test("X-dominant rotation is allow", () => {
+    // Weakest real `allow`: swing (312,88,97), peak ~981.
+    expect(classifyGesture(feat({ x: 312, y: 88, z: 97 }, 981)).gesture).toBe(
+      "allow",
+    );
+    expect(
+      classifyGesture(feat({ x: 777, y: 220, z: 195 }, 1543)).gesture,
+    ).toBe("allow");
   });
 
-  test("time/amplitude-warped repeat is closer than a different gesture", () => {
-    const rotateWarped = toTemplateSeries(synth(0.7, rotateLobe(220, 0.7)));
-    const sameDist = dtwDistance(rotateWarped, rotate);
-    expect(sameDist).toBeLessThan(dtwDistance(rotateWarped, wave));
-    expect(sameDist).toBeLessThan(dtwDistance(rotateWarped, punch));
-    expect(sameDist).toBeLessThan(2); // within the default reject threshold
+  test("transverse rotation is slide", () => {
+    // Short but fast `slide`: swing (33,113,112), peak 890.
+    expect(classifyGesture(feat({ x: 33, y: 113, z: 112 }, 890)).gesture).toBe(
+      "slide",
+    );
+    expect(
+      classifyGesture(feat({ x: 232, y: 1072, z: 1100 }, 1100)).gesture,
+    ).toBe("slide");
   });
 
-  test("calibrated threshold separates intra from inter distances", () => {
-    const entries = [
-      { label: "slide", series: rotate },
-      {
-        label: "slide",
-        series: toTemplateSeries(synth(0.8, rotateLobe(260, 0.8))),
-      },
-      { label: "allow", series: wave },
-      {
-        label: "allow",
-        series: toTemplateSeries(synth(0.9, waveOscillation(300, 3, 0.9))),
-      },
-    ];
-    const threshold = calibrateRejectDistance(entries);
-    for (const a of entries) {
-      for (const b of entries) {
-        if (a === b) continue;
-        const d = dtwDistance(a.series, b.series);
-        if (a.label === b.label) expect(d).toBeLessThan(threshold);
-        else expect(d).toBeGreaterThan(threshold);
-      }
+  test("low-energy noise is rejected as idle (null)", () => {
+    // Noisiest real `idle`: swing (186,153,179), peak 457.
+    expect(classifyGesture(feat({ x: 186, y: 153, z: 179 }, 457)).gesture).toBe(
+      null,
+    );
+    expect(classifyGesture(feat({ x: 33, y: 21, z: 23 }, 101)).gesture).toBe(
+      null,
+    );
+  });
+
+  test("allow and slide boundaries are mutually exclusive", () => {
+    // X fraction alone splits the classes; nothing lands in both.
+    for (const peak of [500, 1000, 1600]) {
+      const allow = classifyGesture(feat({ x: 900, y: 200, z: 200 }, peak));
+      const slide = classifyGesture(feat({ x: 100, y: 900, z: 900 }, peak));
+      expect(allow.gesture).toBe("allow");
+      expect(slide.gesture).toBe("slide");
     }
-  });
-
-  test("nearestTemplate picks the matching label", () => {
-    const templates = [
-      { label: "slide", series: rotate },
-      { label: "allow", series: wave },
-      { label: "idle", series: punch },
-    ];
-    const query = toTemplateSeries(synth(0.9, waveOscillation(300, 3, 0.9)));
-    expect(nearestTemplate(query, templates)?.label).toBe("allow");
-    expect(nearestTemplate(query, [])).toBeNull();
-  });
-});
-
-describe("builtin templates", () => {
-  test("are well-formed and cover the gesture set", () => {
-    expect(BUILTIN_TEMPLATES.length).toBeGreaterThan(0);
-    for (const t of BUILTIN_TEMPLATES) {
-      expect(t.series.length).toBe(TEMPLATE_LENGTH);
-      expect(t.series.every((f) => f.length === 6)).toBeTrue();
-    }
-    const labels = new Set(BUILTIN_TEMPLATES.map((t) => t.label));
-    expect(labels.has("slide")).toBeTrue();
-    expect(labels.has("allow")).toBeTrue();
-    expect(BUILTIN_REJECT_DISTANCE).toBeGreaterThan(1);
-    expect(BUILTIN_REJECT_DISTANCE).toBeLessThan(2.5);
   });
 });
 

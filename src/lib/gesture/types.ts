@@ -20,6 +20,9 @@ export const GESTURE_COMMANDS = {
 
 export type GestureName = keyof typeof GESTURE_COMMANDS;
 
+/** Label for deliberately-recorded negative (no-gesture) samples. */
+export const IDLE_LABEL = "idle";
+
 export function isGestureName(v: string): v is GestureName {
   return v in GESTURE_COMMANDS;
 }

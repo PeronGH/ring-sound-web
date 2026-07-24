@@ -1,11 +1,9 @@
 <script lang="ts">
   import { Circle, Download, Trash2, X } from "@lucide/svelte";
-  import { BUILTIN_TEMPLATES } from "./gesture/builtin-templates";
-  import { IDLE_LABEL } from "./gesture/dtw";
   import type { Detection } from "./gesture/recognizer.svelte";
   import { CONFIRM_COUNT, recognizer } from "./gesture/recognizer.svelte";
   import { rawRecorder } from "./gesture/raw-recorder.svelte";
-  import { GESTURE_COMMANDS } from "./gesture/types";
+  import { GESTURE_COMMANDS, IDLE_LABEL } from "./gesture/types";
   import { store } from "./store.svelte";
 
   const CAPTURE_OPTIONS = [
@@ -34,12 +32,10 @@
   function summary(d: Detection): string {
     const f = d.features;
     const net = Math.round(f.netAngle[f.dominantAxis]);
-    const base =
+    return (
       `${f.dominantAxis.toUpperCase()} ${net >= 0 ? "+" : ""}${net}° · ` +
-      `${f.peakAccelDev.toFixed(1)}g · ${Math.round(f.durationMs)}ms`;
-    return d.nearest
-      ? `${base} · ≈${d.nearest.label} d=${d.nearest.distance.toFixed(2)}`
-      : base;
+      `${f.peakAccelDev.toFixed(1)}g · ${Math.round(f.durationMs)}ms · ${d.decision.reason}`
+    );
   }
 
   function timeAgo(ms: number): string {
@@ -54,11 +50,7 @@
   <div class="mb-3 flex items-center justify-between">
     <h2 class="font-semibold">Web Gestures</h2>
     <span class="text-xs text-gray-400">
-      {#if recognizer.ready}
-        slide = switch · allow = confirm · {recognizer.templateCount} templates
-      {:else}
-        record slide / allow templates to start
-      {/if}
+      slide = switch · allow = confirm
     </span>
   </div>
 
@@ -117,7 +109,9 @@
   <div class="grid gap-4 sm:grid-cols-2">
     <!-- Capture tool -->
     <div>
-      <h3 class="mb-2 text-sm font-medium text-gray-700">Gesture templates</h3>
+      <h3 class="mb-2 text-sm font-medium text-gray-700">
+        Capture &amp; validate
+      </h3>
       <div class="mb-2 flex items-center gap-2">
         <select
           class="min-w-0 flex-1 rounded border border-gray-300 px-2 py-1 text-sm"
@@ -144,8 +138,8 @@
           Recording every detected segment as “{recognizer.captureLabel}”…
           perform the gesture a few times with short pauses, then Stop.
         {:else}
-          Pick a gesture, hit Record, perform it 3–5 times (pause between reps).
-          Recorded segments become matching templates immediately.
+          Recognition is a fixed heuristic — no training needed. Record labeled
+          segments here to check the classifier and export data for tuning.
         {/if}
       </p>
 
@@ -171,8 +165,13 @@
       {/if}
 
       <p class="mb-2 text-xs text-gray-400">
-        {BUILTIN_TEMPLATES.length} built-in templates are always active; recorded
-        ones add on top.
+        {#if recognizer.captureAccuracy.total > 0}
+          Classifier agrees with {recognizer.captureAccuracy
+            .correct}/{recognizer.captureAccuracy.total} recorded labels.
+        {:else}
+          Recorded labels are validated against the heuristic, never used to
+          train it.
+        {/if}
       </p>
 
       <div class="flex items-center gap-3 text-sm">
@@ -259,19 +258,9 @@
           bind:value={recognizer.gyroStartDps}
         />
       </label>
-      <label class="block text-xs text-gray-500">
-        Match strictness: d ≤ {recognizer.rejectDistance.toFixed(2)}
-        <input
-          type="range"
-          min="1"
-          max="2.5"
-          step="0.05"
-          class="w-full"
-          bind:value={recognizer.rejectDistance}
-        />
-      </label>
       <p class="mt-1 text-xs text-gray-400">
-        Auto-calibrated whenever templates change; drag to override.
+        Only gates segment detection; classification uses fixed heuristic
+        thresholds.
       </p>
     </div>
   </div>
