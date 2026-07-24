@@ -2,6 +2,7 @@
   import { SiGithub } from "@icons-pack/svelte-simple-icons";
   import DeviceInfoPanel from "./lib/DeviceInfoPanel.svelte";
   import EventFeed from "./lib/EventFeed.svelte";
+  import GesturePanel from "./lib/GesturePanel.svelte";
   import ImuChart from "./lib/ImuChart.svelte";
   import RecordingsPanel from "./lib/RecordingsPanel.svelte";
   import TopBar from "./lib/TopBar.svelte";
@@ -15,6 +16,9 @@
   <div class="grid gap-4 lg:grid-cols-2">
     <DeviceInfoPanel />
     <EventFeed />
+    <div class="lg:col-span-2">
+      <GesturePanel />
+    </div>
     <div class="lg:col-span-2">
       <ImuChart />
     </div>
